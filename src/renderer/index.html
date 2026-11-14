@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src http://127.0.0.1:*; connect-src http://127.0.0.1:*"
+    />
+    <title>Standard Amature</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand" title="Standard Amature"><span class="brand-mark">Sa</span></div>
+        <nav class="workspaces">
+          <span class="ws active">편집</span>
+        </nav>
+        <div id="project-name" class="project-name"></div>
+        <div class="top-actions">
+          <button id="btn-import" class="btn ghost" title="미디어 가져오기 (Ctrl+I)">가져오기</button>
+          <button id="btn-export" class="btn primary" title="내보내기 (Ctrl+M)">내보내기</button>
+        </div>
+      </header>
+
+      <main id="workspace">
+        <section id="top-row">
+          <div class="panel" id="panel-project">
+            <div class="panel-tabs">
+              <button class="tab active" data-tab="project">프로젝트</button>
+              <button class="tab" data-tab="inspector">효과 컨트롤</button>
+            </div>
+            <div class="panel-body" id="tab-project">
+              <div class="bin-toolbar">
+                <span id="bin-count" class="muted">항목 0개</span>
+                <button id="btn-import-2" class="icon-btn" title="미디어 가져오기 (Ctrl+I)"></button>
+              </div>
+              <div id="bin" class="bin" tabindex="-1"></div>
+              <div id="bin-empty" class="bin-empty">
+                <div class="bin-empty-icon"></div>
+                <p>영상이나 오디오 파일을<br />여기로 끌어다 놓으세요</p>
+                <button id="btn-import-3" class="btn">미디어 가져오기</button>
+              </div>
+            </div>
+            <div class="panel-body hidden" id="tab-inspector"></div>
+          </div>
+
+          <div class="splitter splitter-v" id="split-top"></div>
+
+          <div class="panel" id="panel-monitor">
+            <div class="panel-tabs">
+              <span class="tab active static">프로그램</span>
+              <span id="seq-info" class="panel-note"></span>
+            </div>
+            <div class="monitor-stage" id="monitor-stage">
+              <div class="monitor-frame" id="monitor-frame">
+                <video id="vid0" playsinline preload="auto" crossorigin="anonymous"></video>
+                <video id="vid1" playsinline preload="auto" crossorigin="anonymous"></video>
+                <div id="monitor-msg" class="monitor-msg hidden"></div>
+              </div>
+            </div>
+            <div class="monitor-scrub" id="monitor-scrub">
+              <div class="monitor-scrub-fill" id="monitor-scrub-fill"></div>
+              <div class="monitor-scrub-head" id="monitor-scrub-head"></div>
+            </div>
+            <div class="monitor-bar">
+              <span id="tc-current" class="tc tc-blue" title="현재 위치">00:00:00:00</span>
+              <div class="transport" id="transport"></div>
+              <span id="tc-duration" class="tc" title="전체 길이">00:00:00:00</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="splitter splitter-h" id="split-main"></div>
+
+        <section id="bottom-row">
+          <div class="panel" id="panel-tools"></div>
+
+          <div class="panel" id="panel-timeline">
+            <div class="panel-tabs">
+              <span class="tab active static">타임라인</span>
+              <span id="tl-hint" class="panel-note"></span>
+            </div>
+            <div class="tl-main">
+              <div class="tl-left">
+                <div class="tl-corner">
+                  <span id="tl-timecode" class="tc tc-blue tc-big">00:00:00:00</span>
+                  <div class="tl-corner-tools" id="tl-corner-tools"></div>
+                </div>
+                <div id="track-headers" class="track-headers"></div>
+              </div>
+              <div class="tl-right" id="tl-right">
+                <canvas id="tl-canvas"></canvas>
+                <canvas id="tl-overlay"></canvas>
+              </div>
+            </div>
+            <div class="tl-footer">
+              <div class="tl-left tl-zoom">
+                <button id="zoom-out" class="icon-btn small" title="축소 (-)"></button>
+                <input id="zoom-slider" type="range" min="0" max="1000" value="500" title="타임라인 확대/축소" />
+                <button id="zoom-in" class="icon-btn small" title="확대 (=)"></button>
+              </div>
+              <div class="tl-scroll" id="tl-scroll"><div class="tl-scroll-thumb" id="tl-scroll-thumb"></div></div>
+            </div>
+          </div>
+
+          <div class="panel" id="panel-meters" title="오디오 레벨">
+            <canvas id="meter-canvas"></canvas>
+          </div>
+        </section>
+      </main>
+
+      <footer id="statusbar">
+        <span id="status-text"></span>
+        <span id="status-right" class="muted"></span>
+      </footer>
+    </div>
+
+    <div id="drop-veil" class="drop-veil hidden"><div>여기에 놓아서 가져오기</div></div>
+    <div id="ctx-menu" class="ctx-menu hidden"></div>
+    <div id="modal-root"></div>
+    <div id="toasts" class="toasts"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

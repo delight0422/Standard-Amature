@@ -136,9 +136,17 @@ function parseRatio(text) {
 /** 실수 fps 를 흔히 쓰는 유리수 프레임레이트로 맞춘다. */
 function normalizeFps(value) {
   if (!value || !Number.isFinite(value) || value <= 0) return { num: 30, den: 1 };
+  // 가장 가까운 표준 프레임레이트를 고른다(30 과 29.97 처럼 가까운 값을 헷갈리지 않게).
+  let best = null;
+  let bestDiff = Infinity;
   for (const [num, den] of STANDARD_RATES) {
-    if (Math.abs(value - num / den) / (num / den) < 0.004) return { num, den };
+    const diff = Math.abs(value - num / den) / (num / den);
+    if (diff < bestDiff) {
+      best = { num, den };
+      bestDiff = diff;
+    }
   }
+  if (best && bestDiff < 0.006) return best;
   const clamped = Math.min(240, Math.max(1, value));
   return { num: Math.round(clamped * 1000), den: 1000 };
 }
