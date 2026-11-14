@@ -278,33 +278,29 @@ function setupSplitters() {
 // ---------- 탐색기에서 끌어다 놓기 (프로젝트 패널로 가져오기) ----------
 function setupFileDrop() {
   const veil = document.getElementById('drop-veil');
-  let depth = 0;
+  const timelineHost = document.getElementById('tl-right');
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  window.addEventListener('dragenter', (e) => {
-    if (!hasFiles(e)) return;
-    depth += 1;
-    veil.classList.remove('hidden');
-  });
-  window.addEventListener('dragleave', (e) => {
-    if (!hasFiles(e)) return;
-    depth = Math.max(0, depth - 1);
-    if (!depth) veil.classList.add('hidden');
-  });
+  const hide = () => veil.classList.add('hidden');
   window.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
+    if (!hasFiles(e) || modalOpen()) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
+    // 타임라인 위에서는 타임라인이 놓일 위치를 직접 보여 주므로 가림막을 숨긴다.
+    veil.classList.toggle('hidden', timelineHost.contains(e.target));
   });
+  window.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) hide(); // 창 밖으로 나감
+  });
+  // 타임라인이 drop 을 가로채도 가림막은 반드시 걷히도록 캡처 단계에서 처리한다.
+  window.addEventListener('drop', hide, true);
+  window.addEventListener('dragend', hide, true);
   window.addEventListener('drop', (e) => {
-    depth = 0;
-    veil.classList.add('hidden');
     if (!hasFiles(e)) return;
     e.preventDefault();
+    if (modalOpen()) return;
     const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
     if (paths.length) mediaLib.importPaths(paths);
   });
-  // 타임라인 위에서는 타임라인이 직접 처리하므로 가림막을 숨긴다.
-  document.getElementById('tl-right').addEventListener('dragenter', () => veil.classList.add('hidden'));
 }
 
 // ---------- 단축키 안내 ----------

@@ -215,6 +215,9 @@ export class Player {
     const endFrame = sequenceEnd(clips);
 
     if (!this.playing) this.time = store.playhead * frameDur;
+    // 오디오 장치가 바뀌거나 절전에서 돌아오면 오디오 엔진이 멈춰 있을 수 있다.
+    // 멈춘 채로 두면 소리와 연결된 <video> 도 같이 멈추므로 재생 중에는 계속 깨운다.
+    if (this.playing && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const frame = this.playing ? Math.floor(this.time * fps + 1e-6) : store.playhead;
     // 멈춰 있을 때는 프레임 한가운데를 가리켜서 경계에서 앞 프레임이 보이는 일을 막는다.
     const tSec = this.playing ? this.time : this.time + frameDur * 0.5;
