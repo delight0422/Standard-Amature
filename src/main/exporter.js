@@ -5,6 +5,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const ff = require('./ffmpeg');
+const { renameRetry, removeTree } = require('./fsutil');
 const { buildPlan, videoChunkCommand, audioBatchCommand, encoderArgs } = require('./exportPlan');
 
 const HW_ENCODERS = [
@@ -230,8 +231,8 @@ async function runExport(params) {
       emit('mux', AUDIO_SHARE + VIDEO_SHARE + ratio * MUX_SHARE);
     });
 
-    await fsp.rm(outPath, { force: true });
-    await fsp.rename(partial, outPath);
+    await removeTree(outPath);
+    await renameRetry(partial, outPath);
     lastEmit = 0;
     emit('done', 100);
     return {
@@ -247,7 +248,7 @@ async function runExport(params) {
     err.log = log.join('\n');
     throw err;
   } finally {
-    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    await removeTree(tmpDir).catch(() => {});
   }
 }
 

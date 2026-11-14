@@ -160,6 +160,11 @@ export function modal(opts) {
         });
         actions.append(btn);
       }
+      api.focusPrimary();
+    },
+    focusPrimary() {
+      const target = actions.querySelector('.btn.primary') || actions.querySelector('.btn');
+      if (target && backdrop.isConnected) target.focus();
     },
     dismissable: opts.dismissable !== false,
   };
@@ -176,8 +181,7 @@ export function modal(opts) {
   });
   openModals += 1;
   root.append(backdrop);
-  const first = box.querySelector('.btn.primary') || box.querySelector('.btn');
-  if (first) first.focus();
+  api.focusPrimary();
   return api;
 }
 

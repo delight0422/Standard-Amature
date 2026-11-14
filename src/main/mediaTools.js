@@ -5,6 +5,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const ff = require('./ffmpeg');
+const { renameRetry, removeTree } = require('./fsutil');
 
 const WAVE_RATE = 8000; // 파형 계산용 샘플레이트
 const WAVE_PPS = 50; // 초당 파형 값 개수
@@ -78,10 +79,10 @@ class MediaTools {
           tmp,
         ]);
         if (res.code !== 0 || !fs.existsSync(tmp)) {
-          await fsp.rm(tmp, { force: true });
+          await removeTree(tmp).catch(() => {});
           throw new Error('썸네일을 만들 수 없습니다.');
         }
-        await fsp.rename(tmp, file);
+        await renameRetry(tmp, file);
       });
     }
     const buf = await fsp.readFile(file);
@@ -208,10 +209,10 @@ class MediaTools {
           if (res.code !== 0) {
             throw new Error(ff.tailLines(res.stderr, 4) || '프록시를 만들 수 없습니다.');
           }
-          await fsp.rename(tmp, file);
+          await renameRetry(tmp, file);
           return file;
         } catch (err) {
-          await fsp.rm(tmp, { force: true }).catch(() => {});
+          await removeTree(tmp).catch(() => {});
           throw err;
         }
       })
@@ -232,7 +233,7 @@ class MediaTools {
   async deleteProxy(filePath) {
     for (const audioOnly of [false, true]) {
       const file = await this.existingProxy(filePath, audioOnly);
-      if (file) await fsp.rm(file, { force: true });
+      if (file) await removeTree(file);
     }
   }
 }

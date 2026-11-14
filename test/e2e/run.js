@@ -317,6 +317,34 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
       assert.ok(tail.length === 0 || Math.max(...tail) < 0.01, `음악이 끝난 뒤는 무음이어야 함 (${Math.max(...tail)})`);
     });
 
+    await step('바로 재생할 수 없는 형식(AVI)은 프록시를 만들어 미리보기한다', async () => {
+      const avi = path.join(TMP, '옛날 캠코더.avi');
+      await h.ffmpeg([
+        '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30',
+        '-f', 'lavfi', '-i', 'sine=frequency=600:sample_rate=48000',
+        '-t', '4', '-c:v', 'mpeg4', '-q:v', '6', '-c:a', 'libmp3lame', avi,
+      ]);
+      const [id] = await win.evaluate((p) => window.__sa.mediaLib.importPaths([p]), avi);
+      await waitFor(win, (m) => window.__sa.store.rt(m).proxy === 'ready', id, '프록시 생성', 90000);
+      const rt = await win.evaluate((m) => ({ nativeOk: window.__sa.store.rt(m).nativeOk, url: window.__sa.player.urlFor(m) }), id);
+      assert.equal(rt.nativeOk, false);
+      assert.ok(rt.url, '프록시 주소가 있어야 함');
+      const start = await win.evaluate((m) => {
+        const sa = window.__sa;
+        const [clipId] = sa.actions.addToTimeline([m]);
+        const clip = sa.store.project.clips.find((c) => c.id === clipId);
+        sa.player.seek(clip.start);
+        return clip.start;
+      }, id);
+      await win.waitForTimeout(500);
+      await win.keyboard.press('Space');
+      await win.waitForTimeout(1500);
+      const now = await win.evaluate(() => ({ playhead: window.__sa.store.playhead, message: window.__sa.player.status.message }));
+      await win.keyboard.press('Space');
+      assert.equal(now.message, '');
+      assert.ok(now.playhead - start >= 20, `프록시로 재생되어야 함 (${start} → ${now.playhead})`);
+    });
+
     await win.screenshot({ path: path.join(TMP, 'final.png') });
     assert.deepEqual(problems, [], '콘솔 오류가 없어야 함');
     console.log(`\n모두 통과 (${steps.length}단계)`);

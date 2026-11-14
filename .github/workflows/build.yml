@@ -1,0 +1,68 @@
+name: Windows 빌드
+
+# 푸시할 때마다 Windows 에서 테스트하고 설치 파일을 만든다.
+# 성공하면 Releases 의 "최신 빌드"에 설치 파일을 올린다.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 의존성 설치 (ffmpeg 포함)
+        run: npm ci
+        env:
+          SA_FFMPEG_REQUIRED: '1'
+
+      - name: 단위 · 내보내기 테스트
+        run: npm test
+
+      - name: 설치 파일 만들기
+        run: npm run dist
+
+      - name: 패키징된 앱으로 전체 동작 테스트
+        run: npm run test:e2e
+        env:
+          SA_E2E_EXE: ${{ github.workspace }}\dist\win-unpacked\Standard Amature.exe
+
+      - name: 테스트 화면 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: test/.tmp/e2e/*.png
+          if-no-files-found: ignore
+
+      - name: 설치 파일 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: StandardAmature-Setup
+          path: dist/*.exe
+          if-no-files-found: error
+
+      - name: Releases 에 최신 빌드 올리기
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create latest dist/*.exe \
+            --target "$GITHUB_SHA" \
+            --title "최신 빌드" \
+            --notes "Windows 설치 파일입니다. 아래 Assets 에서 StandardAmature-Setup-*.exe 를 내려받아 실행하세요. 처음 실행할 때 Windows 보호 화면이 뜨면 '추가 정보' → '실행'을 누르면 됩니다."

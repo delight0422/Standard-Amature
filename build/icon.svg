@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#241d57"/>
+      <stop offset="1" stop-color="#130f33"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="url(#bg)" stroke="#8f86e3" stroke-width="16"/>
+  <!-- 타임라인 클립 -->
+  <rect x="96" y="318" width="150" height="40" rx="8" fill="#8f86e3"/>
+  <rect x="266" y="318" width="150" height="40" rx="8" fill="#8f86e3" opacity="0.55"/>
+  <rect x="96" y="372" width="320" height="30" rx="8" fill="#2fa37c"/>
+  <!-- 재생헤드 -->
+  <rect x="252" y="292" width="8" height="124" rx="4" fill="#2d8ceb"/>
+  <path d="M236 276h40v22l-20 18-20-18z" fill="#2d8ceb"/>
+  <!-- 글자 -->
+  <text x="256" y="236" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="176" font-weight="700" fill="#cfc9ff" letter-spacing="-6">Sa</text>
+</svg>

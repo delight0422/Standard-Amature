@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const ff = require('./ffmpeg');
+const { renameRetry } = require('./fsutil');
 const { MediaServer } = require('./mediaServer');
 const { MediaTools } = require('./mediaTools');
 const { runExport, detectEncoders } = require('./exporter');
@@ -245,7 +246,7 @@ function registerIpc() {
     }
     const tmp = `${target}.tmp`;
     await fsp.writeFile(tmp, json, 'utf8');
-    await fsp.rename(tmp, target);
+    await renameRetry(tmp, target);
     return target;
   });
   handle('project:open', async (filePath) => {
