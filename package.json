@@ -1,0 +1,60 @@
+{
+  "name": "standard-amature",
+  "productName": "Standard Amature",
+  "version": "0.1.0",
+  "description": "컷편집과 오디오 입히기만 담은 간단한 영상 편집기",
+  "author": "delight0422",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "postinstall": "node scripts/fetch-ffmpeg.js",
+    "start": "electron .",
+    "test": "node --test \"test/unit/*.test.js\" \"test/unit/*.test.mjs\"",
+    "test:e2e": "node test/e2e/run.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.63.0"
+  },
+  "build": {
+    "appId": "com.delight0422.standardamature",
+    "productName": "Standard Amature",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/bin",
+        "to": "bin"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "StandardAmature-Setup-${version}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "saproj",
+        "name": "Standard Amature Project",
+        "description": "Standard Amature 프로젝트"
+      }
+    ]
+  }
+}
