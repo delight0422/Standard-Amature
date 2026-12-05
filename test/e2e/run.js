@@ -51,6 +51,8 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
       SA_USER_DATA: path.join(TMP, 'userdata'),
       SA_NO_SINGLE_INSTANCE: '1',
       SA_SKIP_CLOSE_CONFIRM: '1',
+      // 테스트 중에 실제 업데이트를 받거나 설치하면 안 된다.
+      SA_DISABLE_UPDATE: '1',
     },
   });
   const problems = [];
@@ -92,6 +94,16 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
     await step('창이 뜬다', async () => {
       await waitFor(win, () => !!window.__sa, null, '앱 초기화');
       assert.match(await win.title(), /Standard Amature/);
+    });
+
+    await step('자동 업데이트는 꺼져 있고, 준비 알림은 뜨고 닫힌다', async () => {
+      const res = await win.evaluate(() => window.api.checkForUpdate());
+      assert.equal(res.status, 'disabled');
+      await win.evaluate(() => window.__sa.showUpdateNotice({ version: '9.9.9', silent: true }));
+      await win.getByText('새 버전 9.9.9 준비됨').waitFor({ timeout: 5000 });
+      await win.screenshot({ path: path.join(TMP, 'update-notice.png') });
+      await win.getByRole('button', { name: '나중에' }).click();
+      assert.equal(await win.locator('.update-note').count(), 0);
     });
 
     let ids;

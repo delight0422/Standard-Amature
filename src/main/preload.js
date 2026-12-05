@@ -51,6 +51,12 @@ contextBridge.exposeInMainWorld('api', {
   closeNow: () => call('app:close-now'),
   confirm: (opts) => call('app:confirm', opts),
 
+  checkForUpdate: () => call('update:check'),
+  restartToUpdate: () => call('update:restart'),
+  cancelUpdateRestart: () => call('update:cancel-restart'),
+  onUpdateReady: on('update:ready'),
+  onUpdateError: on('update:error'),
+
   onMenu: on('menu'),
   onProxyProgress: on('media:proxy-progress'),
   onExportProgress: on('export:progress'),

@@ -10,6 +10,7 @@ import { Bin } from './bin.js';
 import { Monitor, Meters } from './monitor.js';
 import { Inspector } from './inspector.js';
 import { openExportDialog, isExporting } from './exportDialog.js';
+import { setupUpdateNotice, showUpdateNotice, checkForUpdate } from './updateNotice.js';
 import { el, icon, modal, modalOpen, toast, setStatus, isTextTarget, closeContextMenu } from './ui.js';
 
 const api = window.api;
@@ -51,6 +52,8 @@ const commands = {
   'save-as': () => projectIO.save(true),
   'save-and-close': async () => {
     if (await projectIO.save(false)) api.closeNow();
+    // 저장을 못 했거나 취소했으면 창은 그대로 둔다. "다시 시작해서 업데이트"로 닫으려던 것이면 그것도 취소한다.
+    else api.cancelUpdateRestart();
   },
   import: () => mediaLib.importWithDialog(),
   export: () => openExportDialog(player),
@@ -82,6 +85,7 @@ const commands = {
     setStatus(store.snap ? '스냅 켬' : '스냅 끔');
   },
   shortcuts: () => showShortcuts(),
+  'check-update': () => checkForUpdate(),
   'play-pause': () => player.toggle(),
   play: () => player.play(),
   pause: () => player.pause(),
@@ -368,6 +372,7 @@ store.on((kind) => {
 buildTools();
 setupSplitters();
 setupFileDrop();
+setupUpdateNotice();
 syncMeta();
 setStatus('영상 파일을 가져와 타임라인으로 끌어다 놓으세요. 단축키 안내: F1');
 
@@ -376,4 +381,4 @@ api.startupFile().then((file) => {
 });
 
 // 자동화 테스트와 문제 해결용 손잡이
-window.__sa = { store, player, timeline, bin, monitor, meters, actions, model, mediaLib, projectIO, run };
+window.__sa = { store, player, timeline, bin, monitor, meters, actions, model, mediaLib, projectIO, run, showUpdateNotice };

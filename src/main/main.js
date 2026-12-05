@@ -8,6 +8,7 @@ const { renameRetry } = require('./fsutil');
 const { MediaServer } = require('./mediaServer');
 const { MediaTools } = require('./mediaTools');
 const { runExport, detectEncoders } = require('./exporter');
+const { Updater } = require('./updater');
 
 const APP_NAME = 'Standard Amature';
 const PROJECT_EXT = 'saproj';
@@ -25,6 +26,8 @@ let tools = null;
 let dirty = false;
 let closing = false;
 let exportController = null;
+/** @type {Updater|null} */
+let updater = null;
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -97,6 +100,9 @@ function buildMenu() {
           label: '캐시 폴더 열기',
           click: () => shell.openPath(path.join(app.getPath('userData'), 'cache')),
         },
+        { type: 'separator' },
+        item('업데이트 확인', 'check-update'),
+        { label: `버전 ${app.getVersion()}`, enabled: false },
       ],
     },
   ];
@@ -145,8 +151,17 @@ function createWindow() {
     else if (choice === 1) {
       closing = true;
       win.close();
+    } else if (updater) {
+      // 취소: "다시 시작해서 업데이트"로 닫으려던 것이면 그것도 없던 일로 한다.
+      updater.cancelRestart();
     }
   });
+  // Windows 를 끄거나 로그오프하는 중에는 설치를 시작하지 않는다. (중간에 끊기면 설치가 망가진다)
+  const skipUpdateInstall = () => {
+    if (updater) updater.skipInstall();
+  };
+  win.on('query-session-end', skipUpdateInstall);
+  win.on('session-end', skipUpdateInstall);
   win.on('closed', () => {
     win = null;
   });
@@ -318,6 +333,16 @@ function registerIpc() {
     });
     return res.response;
   });
+
+  handle('update:check', () => updater.check(true));
+  handle('update:restart', () => {
+    if (exportController) throw new Error('내보내기가 끝난 뒤 다시 시작하세요.');
+    updater.requestRestart();
+    // 평소 창을 닫을 때와 같은 흐름(위의 win.on('close') 저장 확인)을 그대로 거친다.
+    // 실제 설치는 앱이 끝나는 시점(아래 app.on('quit'))에 한다.
+    if (win) win.close();
+  });
+  handle('update:cancel-restart', () => updater.cancelRestart());
 }
 
 const gotLock = process.env.SA_NO_SINGLE_INSTANCE === '1' || app.requestSingleInstanceLock();
@@ -336,9 +361,14 @@ if (!gotLock) {
     server = new MediaServer();
     await server.start();
     tools = new MediaTools(path.join(app.getPath('userData'), 'cache'));
+    updater = new Updater({
+      onReady: (info) => send('update:ready', info),
+      onError: (message) => send('update:error', message),
+    });
     registerIpc();
     buildMenu();
     createWindow();
+    updater.start();
   });
 
   app.on('window-all-closed', () => {
@@ -346,5 +376,15 @@ if (!gotLock) {
     if (tools) tools.cancelAll();
     if (server) server.stop();
     app.quit();
+  });
+
+  // 앱이 실제로 끝나는 시점. 받아 둔 업데이트가 있으면 여기서 설치 파일을 띄운다.
+  // ("끝내기" 메뉴로 끝날 때는 window-all-closed 가 오지 않아서 quit 에서 처리한다)
+  app.on('quit', (_e, exitCode) => {
+    if (!updater || exitCode !== 0) return;
+    // 설치 파일이 프로그램 폴더의 ffmpeg 를 바꿀 수 있게, 돌고 있던 작업부터 멈춘다.
+    if (exportController) exportController.abort();
+    if (tools) tools.cancelAll();
+    updater.installOnQuit();
   });
 }

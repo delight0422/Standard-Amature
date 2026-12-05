@@ -1,7 +1,8 @@
 name: Windows 빌드
 
 # 푸시할 때마다 Windows 에서 테스트하고 설치 파일을 만든다.
-# 성공하면 Releases 의 "최신 빌드"에 설치 파일을 올린다.
+# main 브랜치에 푸시했을 때만 Releases 에 새 버전(v0.2.<실행 번호>)으로 올린다.
+# 설치된 앱은 그 릴리스의 update.json 을 보고 스스로 업데이트한다. (src/main/updater.js)
 on:
   push:
     branches: ['**']
@@ -30,16 +31,33 @@ jobs:
         env:
           SA_FFMPEG_REQUIRED: '1'
 
+      # 버전 = package.json 버전의 앞 두 자리 + 이 워크플로의 실행 번호. (예: 0.2.37)
+      # 실행 번호는 늘 커지므로 나중에 만든 빌드가 항상 더 높은 버전이 된다.
+      # 빌드에만 쓰고 커밋하지는 않는다. 뒤 단계에서는 SA_VERSION 으로 읽는다.
+      - name: 버전 정하기
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')" | tr -d '\r')
+          VERSION="${BASE}.${GITHUB_RUN_NUMBER}"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          echo "SA_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "이번 빌드 버전: $VERSION"
+
       - name: 단위 · 내보내기 테스트
         run: npm test
 
       - name: 설치 파일 만들기
         run: npm run dist
 
+      - name: 업데이트 정보 파일 만들기 (dist/update.json)
+        run: node scripts/make-update-info.js
+
       - name: 패키징된 앱으로 전체 동작 테스트
         run: npm run test:e2e
         env:
           SA_E2E_EXE: ${{ github.workspace }}\dist\win-unpacked\Standard Amature.exe
+          # 테스트 중에 실제 업데이트를 받거나 설치하지 않게 한다.
+          SA_DISABLE_UPDATE: '1'
 
       - name: 테스트 화면 보관
         if: always()
@@ -56,13 +74,36 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
-      - name: Releases 에 최신 빌드 올리기
+      # main 에 푸시했을 때만 릴리스한다. 다른 브랜치는 위의 아티팩트 보관까지만 한다.
+      - name: Releases 에 새 버전 올리기
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="v${SA_VERSION}"
+          SETUP="dist/StandardAmature-Setup-${SA_VERSION}.exe"
+
+          # 예전 방식의 "latest" 태그 릴리스가 남아 있으면 지운다.
           gh release delete latest --cleanup-tag --yes 2>/dev/null || true
-          gh release create latest dist/*.exe \
+          # 같은 실행을 다시 돌렸을 때를 대비해, 같은 태그의 릴리스가 있으면 먼저 지운다.
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+
+          # 설치된 앱은 "최신(latest)" 릴리스의 update.json 과 설치 파일을 받아 간다.
+          gh release create "$TAG" "$SETUP" dist/update.json \
             --target "$GITHUB_SHA" \
-            --title "최신 빌드" \
-            --notes "Windows 설치 파일입니다. 아래 Assets 에서 StandardAmature-Setup-*.exe 를 내려받아 실행하세요. 처음 실행할 때 Windows 보호 화면이 뜨면 '추가 정보' → '실행'을 누르면 됩니다."
+            --title "Standard Amature ${SA_VERSION}" \
+            --notes "Windows 설치 파일입니다. 아래 Assets 에서 StandardAmature-Setup-${SA_VERSION}.exe 를 내려받아 실행하세요. 처음 실행할 때 Windows 보호 화면이 뜨면 '추가 정보' → '실행'을 누르면 됩니다. 이미 0.2 이상을 설치했다면 프로그램이 스스로 업데이트하므로 다시 받을 필요가 없습니다. (update.json 은 자동 업데이트용 파일입니다.)" \
+            --latest
+
+          # 오래된 릴리스는 최신 5개만 남기고 지운다(태그도 함께). v숫자.숫자.숫자 형식의 릴리스만 건드린다.
+          # (Windows 의 bash 는 인자 속 역슬래시를 바꿔 버리므로 정규식에서 점은 [.] 으로 쓴다)
+          gh release list --limit 100 --json tagName \
+            --jq '[.[].tagName | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | reverse | .[5:] | .[]' \
+            | tr -d '\r' \
+            | while read -r OLD; do
+                if [ -n "$OLD" ]; then
+                  echo "오래된 릴리스 삭제: $OLD"
+                  gh release delete "$OLD" --cleanup-tag --yes || echo "삭제하지 못함(다음 릴리스 때 다시 시도): $OLD"
+                fi
+              done || echo "오래된 릴리스 정리를 건너뜀(다음 릴리스 때 다시 시도)"
