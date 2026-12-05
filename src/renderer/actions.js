@@ -108,6 +108,38 @@ export function splitClipAt(clipId, frame, allTracks) {
   });
 }
 
+/** 연결할 관통 편집이 있는지. 선택이 있으면 선택한 클립에 닿은 것만 본다. */
+export function canJoinThroughEdits() {
+  const ids = store.selection.size ? new Set(store.selection) : null;
+  return model.throughEdits(store.project.clips, ids).length > 0;
+}
+
+/**
+ * 관통 편집 연결: 잘랐던 조각을 다시 한 클립으로 붙인다.
+ * 선택한 클립이 있으면 그 클립의 앞뒤 경계만, 없으면 타임라인 전체.
+ */
+export function joinThroughEdits() {
+  const ids = store.selection.size ? new Set(store.selection) : null;
+  let res = null;
+  store.commit('관통 편집 연결', (p) => {
+    res = model.joinThroughEdits(p.clips, ids);
+    p.clips = res.clips;
+  });
+  const skippedNote = res.skipped
+    ? `볼륨이 서로 다른 ${res.skipped}곳은 그대로 뒀습니다. 그곳은 클립을 선택하고 연결하세요.`
+    : '';
+  if (!res.joined) {
+    let msg = '타임라인에 연결할 관통 편집이 없습니다.';
+    if (ids) msg = '선택한 클립에 연결할 관통 편집이 없습니다. 같은 파일에서 잘린 뒤 그대로 붙어 있는 조각만 다시 연결할 수 있습니다.';
+    else if (skippedNote) msg = skippedNote;
+    toast(msg, 'warn', 4000);
+    return;
+  }
+  if (ids) store.setSelection(new Set([...ids].map((id) => res.mergedInto.get(id) || id)));
+  if (res.gainChanged) toast('볼륨이 다른 조각은 앞 조각의 볼륨으로 맞췄습니다.', 'info', 3200);
+  if (skippedNote) toast(skippedNote, 'info', 4000);
+}
+
 export function deleteSelection(ripple) {
   if (!store.selection.size) return;
   const ids = new Set(store.selection);

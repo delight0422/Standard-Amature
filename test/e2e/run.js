@@ -174,6 +174,18 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
       assert.ok(Math.abs(cut - 200) <= 2, `200 프레임 근처에서 잘려야 함 (${cut})`);
     });
 
+    await step('관통 편집 연결 (Ctrl+J) → 자른 조각이 다시 한 클립이 된다', async () => {
+      const before = v1(await state()).map((c) => [c.start, c.in, c.dur]);
+      const p = await tlPoint(150, 'V1');
+      await win.mouse.click(p.x, p.y);
+      await win.keyboard.press('Control+KeyJ');
+      const s = await state();
+      assert.deepEqual(v1(s).map((c) => [c.start, c.in, c.dur]), [[0, 0, 300]]);
+      assert.deepEqual(s.selection, [v1(s)[0].id], '합친 클립이 선택된 채로 남는다');
+      await win.keyboard.press('Control+KeyZ');
+      assert.deepEqual(v1(await state()).map((c) => [c.start, c.in, c.dur]), before);
+    });
+
     await step('가운데 조각 잔물결 삭제 (Shift+Delete) → 뒤가 당겨진다', async () => {
       const before = v1(await state());
       const p = await tlPoint(150, 'V1');

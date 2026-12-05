@@ -113,6 +113,72 @@ export function splitAt(clips, frame, ids = null) {
   return { clips: out, created };
 }
 
+/**
+ * 관통 편집인가: 같은 트랙 · 같은 원본에서 딱 붙어 있고, 원본 위치도 끊김 없이 이어지는 두 클립.
+ * 자르기만 하고 아무것도 바꾸지 않은 경계가 여기에 해당한다.
+ */
+export function isThroughEdit(a, b) {
+  return a.track === b.track && a.mediaId === b.mediaId && clipEnd(a) === b.start && b.in === a.in + a.dur;
+}
+
+/**
+ * 관통 편집 목록(앞 클립, 뒤 클립 쌍). ids 를 주면 둘 중 하나라도 그 안에 있는 경계만.
+ * @returns {Array<[object, object]>}
+ */
+export function throughEdits(clips, ids = null) {
+  const out = [];
+  for (const t of new Set(clips.map((c) => c.track))) {
+    const list = trackClips(clips, t);
+    for (let i = 1; i < list.length; i += 1) {
+      const a = list[i - 1];
+      const b = list[i];
+      if (!isThroughEdit(a, b)) continue;
+      if (ids && !ids.has(a.id) && !ids.has(b.id)) continue;
+      out.push([a, b]);
+    }
+  }
+  return out;
+}
+
+/**
+ * 관통 편집을 연결해서 자른 조각을 다시 한 클립으로 만든다. ids 는 throughEdits 와 같다.
+ * 합친 클립은 앞 클립의 id 와 볼륨을 이어받는다.
+ * ids 없이(타임라인 전체) 부를 때는 볼륨이 다른 경계를 건너뛴다. 구간마다 볼륨을 주려고 일부러 자른 곳이라서다.
+ * @returns {{clips:Array, joined:number, gainChanged:number, skipped:number, mergedInto:Map<string,string>}}
+ *   skipped: 볼륨이 달라 건너뛴 경계 수
+ *   mergedInto: 없어진 클립 id → 그 조각을 품은 클립 id
+ */
+export function joinThroughEdits(clips, ids = null) {
+  const gainOf = (c) => c.gain ?? 1;
+  const found = throughEdits(clips, ids);
+  const pairs = ids ? found : found.filter(([a, b]) => gainOf(a) === gainOf(b));
+  const skipped = found.length - pairs.length;
+  if (!pairs.length) return { clips, joined: 0, gainChanged: 0, skipped, mergedInto: new Map() };
+  // 뒤 클립 id → 앞 클립 id. 사슬(A|B|C)은 맨 앞 클립으로 모인다.
+  const into = new Map(pairs.map(([a, b]) => [b.id, a.id]));
+  const root = (id) => {
+    while (into.has(id)) id = into.get(id);
+    return id;
+  };
+  const byId = new Map(clips.map((c) => [c.id, c]));
+  const merged = new Map();
+  let gainChanged = 0;
+  for (const c of clips) {
+    if (!into.has(c.id)) continue;
+    const head = byId.get(root(c.id));
+    const cur = merged.get(head.id) || head;
+    if (gainOf(c) !== gainOf(head)) gainChanged += 1;
+    merged.set(head.id, { ...cur, dur: Math.max(clipEnd(cur), clipEnd(c)) - cur.start });
+  }
+  const out = [];
+  for (const c of clips) {
+    if (into.has(c.id)) continue;
+    out.push(merged.get(c.id) || c);
+  }
+  const mergedInto = new Map([...into.keys()].map((id) => [id, root(id)]));
+  return { clips: out, joined: pairs.length, gainChanged, skipped, mergedInto };
+}
+
 export function removeClips(clips, ids) {
   return clips.filter((c) => !ids.has(c.id));
 }

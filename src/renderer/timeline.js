@@ -29,6 +29,7 @@ const COLORS = {
   audioText: '#04241a',
   offline: '#9c3b3f',
   accent: '#2d8ceb',
+  throughEdit: '#ffd84d',
 };
 
 export class Timeline {
@@ -308,6 +309,40 @@ export class Timeline {
         : clips.filter((c) => c.track === r.id);
       for (const c of list) this.drawClip(ctx, c, r, W);
     }
+
+    // 관통 편집(잘랐지만 그대로 이어지는 경계) 표시
+    const marks = model.throughEdits(clips);
+    for (const r of rows) {
+      const source = r.linked ? 'V1' : r.id;
+      for (const [a, b] of marks) {
+        if (a.track !== source) continue;
+        if (r.linked && !this.hasAudio(a)) continue;
+        this.drawThroughEdit(ctx, a, b, r, W);
+      }
+    }
+  }
+
+  /** 관통 편집 표시: 경계 양쪽에 마주 보는 작은 삼각형. 클립이 너무 좁게 보이면 그리지 않는다. */
+  drawThroughEdit(ctx, a, b, row, W) {
+    const s = 5;
+    if (Math.min(a.dur, b.dur) * this.ppf < s * 2 + 6) return;
+    const x = Math.round(this.xOf(b.start));
+    if (x < -s - 2 || x > W + s + 2) return;
+    const cy = Math.round(row.y + 2 + (row.h - 5) / 2) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x - 1 - s, cy - s);
+    ctx.lineTo(x - 1, cy);
+    ctx.lineTo(x - 1 - s, cy + s);
+    ctx.closePath();
+    ctx.moveTo(x + s, cy - s);
+    ctx.lineTo(x, cy);
+    ctx.lineTo(x + s, cy + s);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.throughEdit;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.stroke();
   }
 
   hasAudio(clip) {
@@ -949,6 +984,12 @@ export class Timeline {
       });
       contextMenu(cx, cy, [
         { label: '재생헤드에서 자르기', shortcut: 'Ctrl+K', disabled: !canSplit, action: () => actions.splitAtPlayhead() },
+        {
+          label: '관통 편집 연결',
+          shortcut: 'Ctrl+J',
+          disabled: !actions.canJoinThroughEdits(),
+          action: () => actions.joinThroughEdits(),
+        },
         'sep',
         { label: '삭제 (빈 자리 남김)', shortcut: 'Delete', action: () => actions.deleteSelection(false) },
         { label: '잔물결 삭제 (빈 자리 당김)', shortcut: 'Shift+Delete', action: () => actions.deleteSelection(true) },

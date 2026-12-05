@@ -32,6 +32,89 @@ test('자르기: ids 를 주면 그 클립만', () => {
   assert.deepEqual(brief(res.clips), ['A2:0-20@0', 'A2:20-50@20', 'V1:0-50@0']);
 });
 
+test('관통 편집 연결: 자른 조각이 원래 한 클립으로 돌아온다', () => {
+  const orig = clip('a', 'V1', 10, 40, 100);
+  const cut = m.splitAt(m.splitAt([orig], 25).clips, 40).clips; // 세 조각
+  assert.equal(m.throughEdits(cut).length, 2);
+  const res = m.joinThroughEdits(cut);
+  assert.deepEqual(brief(res.clips), ['V1:10-50@100']);
+  assert.equal(res.clips[0].id, 'a', '맨 앞 조각의 id 를 이어받는다');
+  assert.equal(res.joined, 2);
+  assert.equal(res.mergedInto.size, 2);
+  for (const target of res.mergedInto.values()) assert.equal(target, 'a');
+});
+
+test('관통 편집 연결: 선택한 클립에 닿은 경계만 붙인다', () => {
+  const [a, b, c] = m.splitAt(m.splitAt([clip('a', 'A2', 0, 90)], 30).clips, 60).clips.sort((x, y) => x.start - y.start);
+  // 맨 앞 조각만 선택 → 앞쪽 경계(30)만
+  let res = m.joinThroughEdits([a, b, c], new Set([a.id]));
+  assert.deepEqual(brief(res.clips), ['A2:0-60@0', 'A2:60-90@60']);
+  // 가운데 조각 선택 → 양쪽 경계 모두
+  res = m.joinThroughEdits([a, b, c], new Set([b.id]));
+  assert.deepEqual(brief(res.clips), ['A2:0-90@0']);
+  assert.equal(res.mergedInto.get(c.id), a.id);
+  // 맨 뒤 조각만 선택 → 뒤쪽 경계(60)만
+  res = m.joinThroughEdits([a, b, c], new Set([c.id]));
+  assert.deepEqual(brief(res.clips), ['A2:0-30@0', 'A2:30-90@30']);
+});
+
+test('관통 편집 연결: 이어지지 않는 경계는 붙이지 않는다', () => {
+  const clips = [
+    clip('a', 'V1', 0, 30, 0),
+    clip('b', 'V1', 30, 30, 40), // 같은 파일이지만 원본 위치가 건너뜀(중간을 잘라냄)
+    clip('c', 'V1', 60, 30, 70, 'm2'), // 다른 파일
+    clip('d', 'V1', 95, 30, 100, 'm2'), // 빈 자리가 있음
+    clip('e', 'A2', 0, 30, 30), // 다른 트랙의 a 와 원본이 이어져도 트랙이 다름
+  ];
+  assert.equal(m.throughEdits(clips).length, 0);
+  const res = m.joinThroughEdits(clips);
+  assert.equal(res.joined, 0);
+  assert.equal(res.clips, clips, '바꿀 것이 없으면 원래 배열 그대로');
+});
+
+test('관통 편집 연결: 트리밍하거나 옮긴 조각은 더 이상 관통 편집이 아니다', () => {
+  const cut = m.splitAt([clip('a', 'V1', 0, 60)], 30);
+  const right = cut.created[0];
+  const trimmed = m.trimClip(cut.clips, right, 'in', 35, 100);
+  assert.equal(m.throughEdits(trimmed).length, 0);
+  const moved = m.moveClips(cut.clips, new Set([right]), 10);
+  assert.equal(m.throughEdits(moved).length, 0);
+});
+
+test('관통 편집 연결: 선택한 조각의 볼륨이 다르면 앞 조각 볼륨을 쓰고 알려 준다', () => {
+  const cut = m.splitAt([clip('a', 'A2', 0, 60)], 30).clips.map((c) => (c.id === 'a' ? c : { ...c, gain: 0.5 }));
+  const res = m.joinThroughEdits(cut, new Set(['a']));
+  assert.deepEqual(brief(res.clips), ['A2:0-60@0']);
+  assert.equal(res.clips[0].gain, 1);
+  assert.equal(res.gainChanged, 1);
+});
+
+test('관통 편집 연결: 선택 없이 전체를 붙일 때는 볼륨이 다른 경계를 건너뛴다', () => {
+  // 0|30 은 볼륨이 같고, 30|60 은 볼륨을 일부러 바꿔 둔 경계
+  const cut = m.splitAt(m.splitAt([clip('a', 'A2', 0, 90)], 30).clips, 60).clips.map((c) =>
+    c.start === 60 ? { ...c, gain: 0.5 } : c
+  );
+  const res = m.joinThroughEdits(cut);
+  assert.deepEqual(brief(res.clips), ['A2:0-60@0', 'A2:60-90@60']);
+  assert.equal(res.joined, 1);
+  assert.equal(res.skipped, 1);
+  assert.equal(res.gainChanged, 0);
+  const only = m.joinThroughEdits(cut.filter((c) => c.start !== 0).concat([clip('z', 'V1', 0, 10)]));
+  assert.equal(only.joined, 0);
+  assert.equal(only.skipped, 1);
+});
+
+test('관통 편집 연결: 배열 순서가 섞여 있고 여러 트랙이어도 트랙마다 맞게 붙는다', () => {
+  const v = m.splitAt(m.splitAt([clip('v', 'V1', 0, 90, 10)], 30).clips, 60).clips;
+  const a = m.splitAt([clip('s', 'A3', 5, 50, 0, 'm2')], 20).clips;
+  const mixed = [v[2], a[1], v[0], a[0], v[1]].filter(Boolean);
+  assert.equal(mixed.length, 5);
+  const res = m.joinThroughEdits(mixed.reverse());
+  assert.deepEqual(brief(res.clips), ['A3:5-55@0', 'V1:0-90@10']);
+  assert.deepEqual(res.clips.map((c) => c.id).sort(), ['s', 'v']);
+  for (const target of res.mergedInto.values()) assert.ok(res.clips.some((c) => c.id === target));
+});
+
 test('덮어쓰기: 걸친 클립을 잘라내거나 둘로 나눈다', () => {
   const clips = [clip('a', 'V1', 0, 30), clip('b', 'V1', 30, 30), clip('c', 'V1', 60, 30)];
   assert.deepEqual(brief(m.overwriteRange(clips, 'V1', 20, 70)), ['V1:0-20@0', 'V1:70-90@10']);

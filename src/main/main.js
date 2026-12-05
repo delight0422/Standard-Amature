@@ -66,6 +66,7 @@ function buildMenu() {
         item('다시 실행', 'redo', 'Ctrl+Shift+Z'),
         { type: 'separator' },
         item('재생헤드에서 자르기', 'split', 'Ctrl+K'),
+        item('관통 편집 연결', 'join-through', 'Ctrl+J'),
         item('삭제 (빈 자리 남김)', 'delete', 'Delete'),
         item('잔물결 삭제 (빈 자리 당김)', 'ripple-delete', 'Shift+Delete'),
         { type: 'separator' },
