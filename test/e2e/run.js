@@ -79,6 +79,16 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
     });
   const v1 = (s) => s.clips.filter((c) => c.track === 'V1');
   /** 타임라인 캔버스 위의 화면 좌표. */
+  // 프로젝트 패널은 바뀐 다음 화면 갱신 때 목록을 통째로 다시 그린다. 그 사이에 재면 null 이 나오므로 다시 잰다.
+  const boxOf = async (locator) => {
+    for (let i = 0; i < 20; i++) {
+      const box = await locator.boundingBox();
+      if (box) return box;
+      await win.waitForTimeout(50);
+    }
+    throw new Error('요소 위치를 잴 수 없음');
+  };
+
   const tlPoint = (frame, rowId) =>
     win.evaluate(
       ([f, id]) => {
@@ -131,7 +141,7 @@ async function waitFor(win, fn, arg, what, timeout = 20000) {
     });
 
     await step('프로젝트 패널에서 타임라인으로 끌어다 놓기 (음악 → A2)', async () => {
-      const from = await win.locator('.bin-item').nth(2).boundingBox();
+      const from = await boxOf(win.locator('.bin-item').nth(2));
       const to = await tlPoint(0, 'A2');
       await win.mouse.move(from.x + 40, from.y + 20);
       await win.mouse.down();
