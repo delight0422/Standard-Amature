@@ -226,3 +226,101 @@ test('시퀀스 끝, 편집점, 미디어 길이', () => {
   assert.equal(m.clipAt(clips, 'V1', 29).id, 'a');
   assert.equal(m.clipAt(clips, 'V1', 30), null);
 });
+
+test('속도: 자르기 · 덮어쓰기 · 관통 편집이 원본 위치를 speed 배로 계산한다', () => {
+  const fast = { ...clip('a', 'V1', 0, 30, 10), speed: 2 }; // 원본 10~70
+  const { clips } = m.splitAt([fast], 10);
+  const right = clips.find((c) => c.start === 10);
+  assert.equal(right.in, 30); // 10 + 10×2
+  assert.equal(right.speed, 2);
+  assert.equal(m.throughEdits(clips).length, 1);
+  assert.deepEqual(brief(m.joinThroughEdits(clips).clips), ['V1:0-30@10']);
+  // 0.5배를 홀수 위치에서 자르면 원본 위치가 소수가 되어도 이어진다.
+  const slow = m.splitAt([{ ...clip('s', 'A2', 0, 40, 0), speed: 0.5 }], 7).clips;
+  assert.equal(slow.find((c) => c.start === 7).in, 3.5);
+  assert.equal(m.throughEdits(slow).length, 1);
+  // 속도가 다르면 관통 편집이 아니다.
+  const mixed = [clips[0], { ...right, speed: 1 }];
+  assert.equal(m.throughEdits(mixed).length, 0);
+  // 덮어쓰기로 뒤쪽이 남을 때도 원본 위치를 speed 배로 옮긴다.
+  const ow = m.overwriteRange([fast], 'V1', 0, 5);
+  assert.equal(ow[0].in, 20);
+});
+
+test('속도 바꾸기: 길이가 바뀌고 뒤 클립을 당기거나 민다', () => {
+  const clips = [clip('a', 'V1', 0, 60), clip('b', 'V1', 60, 30, 100), clip('m', 'A2', 0, 200, 0, 'm2')];
+  // 2배 + 당기기: a 는 30프레임이 되고 b 가 30으로 당겨진다. 다른 트랙(A2)은 그대로.
+  let out = m.setSpeed(clips, new Set(['a']), 2);
+  assert.deepEqual(brief(out), ['A2:0-200@0', 'V1:0-30@0', 'V1:30-60@100']);
+  assert.equal(out.find((c) => c.id === 'a').speed, 2);
+  // 0.5배 + 밀기
+  out = m.setSpeed(clips, new Set(['a']), 0.5);
+  assert.deepEqual(brief(out).filter((s) => s.startsWith('V1')), ['V1:0-120@0', 'V1:120-150@100']);
+  // 당기기/밀기를 끄면 늘어날 때 다음 클립을 넘지 못한다.
+  out = m.setSpeed(clips, new Set(['a']), 0.5, { ripple: false });
+  assert.deepEqual(brief(out).filter((s) => s.startsWith('V1')), ['V1:0-60@0', 'V1:60-90@100']);
+  out = m.setSpeed(clips, new Set(['a']), 2, { ripple: false });
+  assert.deepEqual(brief(out).filter((s) => s.startsWith('V1')), ['V1:0-30@0', 'V1:60-90@100']);
+  // 100% 로 되돌리면 speed 키가 없어진다(저장 파일이 예전과 같다).
+  const back = m.setSpeed(m.setSpeed(clips, new Set(['a']), 2), new Set(['a']), 1);
+  assert.equal('speed' in back.find((c) => c.id === 'a'), false);
+  assert.deepEqual(brief(back), brief(clips));
+  // 여러 개를 한꺼번에: 뒤쪽부터 계산해서 겹치지 않는다.
+  const both = m.setSpeed(clips, new Set(['a', 'b']), 2);
+  assert.deepEqual(brief(both).filter((s) => s.startsWith('V1')), ['V1:0-30@0', 'V1:30-45@100']);
+  // 원본 길이를 넘지 않는다: 원본 50프레임 중 10부터 쓰는 클립을 0.5배로 하면 최대 80프레임.
+  const tail = m.setSpeed([clip('t', 'V1', 0, 30, 10)], new Set(['t']), 0.5, { mediaLenOf: () => 50 });
+  assert.equal(tail[0].dur, 60);
+  const over = m.setSpeed([clip('t', 'V1', 0, 40, 10)], new Set(['t']), 0.5, { mediaLenOf: () => 45 });
+  assert.equal(over[0].dur, 70);
+  // 범위 밖 값은 10%~1000% 로 맞춘다.
+  assert.equal(m.normalizeSpeed(50), 10);
+  assert.equal(m.normalizeSpeed(0.01), 0.1);
+  assert.equal(m.normalizeSpeed('x'), 1);
+});
+
+test('속도: 트리밍 한계가 원본 길이를 speed 배로 계산한다', () => {
+  const c = { ...clip('a', 'V1', 10, 20, 20), speed: 2 }; // 원본 20~60
+  // 뒤쪽: 원본 100프레임이면 (100-20)/2 = 40프레임까지 → 끝 50
+  assert.equal(m.trimLimit([c], 'a', 'out', 999, 100), 50);
+  // 앞쪽: 원본 0까지 = 20/2 = 10프레임 앞(=0)까지
+  const t = m.trimClip([c], 'a', 'in', 0, 100)[0];
+  assert.deepEqual([t.start, t.in, t.dur], [0, 0, 30]);
+});
+
+test('속도 바꾸기: 이어진 조각을 함께 바꾸면 계속 이어져 있고, 되돌려도 잘라 둔 끝을 넘지 않는다', () => {
+  const pieces = m.splitAt([clip('a', 'V1', 0, 61, 0), clip('z', 'V1', 61, 20, 200)], 25).clips;
+  const ids = new Set(pieces.filter((c) => c.mediaId === 'm1' && c.in < 100).map((c) => c.id));
+  assert.equal(ids.size, 2);
+  const fast = m.setSpeed(pieces, ids, 2);
+  assert.equal(m.throughEdits(fast).length, 1, '2배로 바꾼 뒤에도 이어져 있어야 함');
+  const v1 = fast.filter((c) => ids.has(c.id)).sort((x, y) => x.start - y.start);
+  assert.equal(v1[0].start, 0);
+  assert.ok(m.sourceEnd(v1[1]) <= 61 + 1e-9, `원본 끝 ${m.sourceEnd(v1[1])}`);
+  // 뒤 클립(z)은 덩어리 끝에 붙어 있다.
+  assert.equal(fast.find((c) => c.in === 200).start, m.clipEnd(v1[1]));
+  const back = m.setSpeed(fast, ids, 1);
+  assert.equal(m.throughEdits(back).length, 1);
+  const total = back.filter((c) => ids.has(c.id)).reduce((s, c) => s + c.dur, 0);
+  assert.ok(total <= 61 && total >= 60, `되돌린 길이 ${total}`);
+  assert.deepEqual(brief(m.joinThroughEdits(back).clips).filter((s) => s.endsWith('@0')), [`V1:0-${total}@0`]);
+});
+
+test('fps 가 바뀌어도 속도를 바꾼 조각들의 이어짐이 유지된다', () => {
+  const pieces = m.splitAt([{ ...clip('a', 'V1', 0, 41, 3), speed: 0.5 }], 13).clips;
+  assert.equal(m.throughEdits(pieces).length, 1);
+  const moved = m.rescaleClips(pieces, { num: 30, den: 1 }, { num: 24, den: 1 });
+  assert.equal(m.throughEdits(moved).length, 1);
+  const plain = m.splitAt([clip('b', 'V1', 0, 41, 3)], 13).clips;
+  const movedPlain = m.rescaleClips(plain, { num: 30, den: 1 }, { num: 24, den: 1 });
+  assert.equal(m.throughEdits(movedPlain).length, 1);
+  assert.ok(movedPlain.every((c) => Number.isInteger(c.in)), '100% 클립의 원본 위치는 정수');
+});
+
+test('fps 변환: 원본 위치가 0 에서 잘려도 뒤 조각과 이어짐이 끊기지 않는다', () => {
+  const pieces = m.splitAt([{ ...clip('a', 'V1', 1, 100, 0), speed: 0.5 }], 72).clips;
+  assert.equal(m.throughEdits(pieces).length, 1);
+  const moved = m.rescaleClips(pieces, { num: 25, den: 1 }, { num: 60, den: 1 });
+  assert.ok(moved.every((c) => c.in >= 0));
+  assert.equal(m.throughEdits(moved).length, 1);
+});

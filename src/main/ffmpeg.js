@@ -200,6 +200,7 @@ async function probe(filePath) {
     formatName: format.format_name || '',
     duration,
     size: Number(format.size) || 0,
+    bitRate: Number(format.bit_rate) || 0,
     video: null,
     audio: null,
   };
@@ -217,6 +218,7 @@ async function probe(filePath) {
       fps: normalizeFps(fpsValue),
       colorTransfer: v.color_transfer || '',
       frames: Number(v.nb_frames) || 0,
+      bitRate: Number(v.bit_rate) || 0,
     };
   }
   if (a) {
@@ -224,6 +226,7 @@ async function probe(filePath) {
       codec: a.codec_name || '',
       channels: Number(a.channels) || 0,
       sampleRate: Number(a.sample_rate) || 0,
+      bitRate: Number(a.bit_rate) || 0,
     };
   }
   return info;

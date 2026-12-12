@@ -4,6 +4,7 @@ import * as model from './model.js';
 import * as actions from './actions.js';
 import { timecode } from './timecode.js';
 import { el } from './ui.js';
+import { openSpeedDialog } from './speedDialog.js';
 
 const DB_MIN = -40;
 const DB_MAX = 12;
@@ -53,7 +54,7 @@ export class Inspector {
     this.refs = null;
     if (!clips.length) {
       this.root.append(
-        el('div', { class: 'insp-empty', html: '타임라인에서 클립을 선택하면<br />여기에서 볼륨을 조절할 수 있습니다.' })
+        el('div', { class: 'insp-empty', html: '타임라인에서 클립을 선택하면<br />여기에서 볼륨과 속도를 조절할 수 있습니다.' })
       );
       return;
     }
@@ -78,6 +79,15 @@ export class Inspector {
       );
       this.refs = { startV, durV, inV };
     }
+
+    // 속도: 지금 값과 바꾸기 버튼(창은 Ctrl+R 과 같다)
+    const speedVal = el('span', { class: 'val' });
+    const speedBtn = el('button', { class: 'btn', text: '속도 조절…', title: '빠르게 · 느리게 (Ctrl+R)' });
+    speedBtn.addEventListener('click', () => openSpeedDialog());
+    this.root.append(
+      el('div', { class: 'insp-section' }, [el('h4', { text: '속도' }), el('div', { class: 'insp-row' }, [speedVal, speedBtn])])
+    );
+    this.refs = { ...(this.refs || {}), speedVal };
 
     const audible = clips.filter((c) => {
       const m = store.media(c.mediaId);
@@ -131,6 +141,11 @@ export class Inspector {
       this.refs.startV.textContent = timecode(first.start, fps);
       this.refs.durV.textContent = timecode(first.dur, fps);
       this.refs.inV.textContent = timecode(first.in, fps);
+    }
+    if (this.refs.speedVal) {
+      const speeds = new Set(clips.map((c) => model.clipSpeed(c)));
+      this.refs.speedVal.textContent =
+        speeds.size === 1 ? `${Math.round(model.clipSpeed(first) * 100)}%` : '여러 값';
     }
     if (this.refs.slider) {
       const withAudio = clips.find((c) => {

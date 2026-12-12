@@ -1,10 +1,11 @@
 // 타임라인 데이터와 편집 연산. 화면(DOM)과 무관한 순수 함수라 node 에서 그대로 테스트한다.
 //
 // 시간 단위는 모두 "시퀀스 프레임"(정수)이다.
-//   clip = { id, mediaId, track, start, in, dur, gain }
+//   clip = { id, mediaId, track, start, in, dur, gain, speed? }
 //     start: 타임라인에서 시작하는 프레임
-//     in:    원본 미디어에서 시작하는 프레임
-//     dur:   길이(프레임)
+//     in:    원본 미디어에서 시작하는 프레임 (속도를 바꾼 클립을 자르면 소수가 될 수 있다)
+//     dur:   타임라인에서의 길이(프레임)
+//     speed: 재생 속도 배수. 없으면 1. 원본에서 쓰는 길이 = dur × speed
 // V1 에 놓인 영상 클립의 소리는 A1 에 "연결된 오디오"로 표시된다(별도 클립 없음).
 
 let idSeq = 0;
@@ -33,6 +34,31 @@ export function createProject() {
 }
 
 export const clipEnd = (c) => c.start + c.dur;
+
+export const SPEED_MIN = 0.1;
+export const SPEED_MAX = 10;
+
+/** 클립 재생 속도(배수). 저장된 값이 없거나 이상하면 1. */
+export const clipSpeed = (c) => (c.speed > 0 ? c.speed : 1);
+
+/** 타임라인 frame 위치가 가리키는 원본 프레임. */
+export const sourceAt = (c, frame) => c.in + (frame - c.start) * clipSpeed(c);
+
+/** 클립이 원본에서 끝나는 프레임. */
+export const sourceEnd = (c) => c.in + c.dur * clipSpeed(c);
+
+/** 속도 값을 허용 범위로 맞추고 소수 넷째 자리까지만 남긴다. */
+export function normalizeSpeed(speed) {
+  const v = Number(speed);
+  if (!(v > 0)) return 1;
+  return Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, v)) * 10000) / 10000;
+}
+
+/** 속도를 적용한 클립. 1 이면 speed 키를 지워서 저장 파일을 예전과 같게 둔다. */
+function withSpeed(c, speed) {
+  const { speed: _old, ...rest } = c;
+  return speed === 1 ? rest : { ...rest, speed };
+}
 
 export function trackClips(clips, track) {
   return clips.filter((c) => c.track === track).sort((a, b) => a.start - b.start);
@@ -80,11 +106,11 @@ export function overwriteRange(clips, track, s, e, exclude = new Set()) {
       // 완전히 덮임 → 제거
     } else if (cs < s && ce > e) {
       out.push({ ...c, dur: s - cs });
-      out.push({ ...c, id: newId(), start: e, in: c.in + (e - cs), dur: ce - e });
+      out.push({ ...c, id: newId(), start: e, in: sourceAt(c, e), dur: ce - e });
     } else if (cs < s) {
       out.push({ ...c, dur: s - cs });
     } else {
-      out.push({ ...c, start: e, in: c.in + (e - cs), dur: ce - e });
+      out.push({ ...c, start: e, in: sourceAt(c, e), dur: ce - e });
     }
   }
   return out;
@@ -106,7 +132,7 @@ export function splitAt(clips, frame, ids = null) {
       continue;
     }
     const left = { ...c, dur: frame - c.start };
-    const right = { ...c, id: newId(), start: frame, in: c.in + (frame - c.start), dur: clipEnd(c) - frame };
+    const right = { ...c, id: newId(), start: frame, in: sourceAt(c, frame), dur: clipEnd(c) - frame };
     out.push(left, right);
     created.push(right.id);
   }
@@ -118,7 +144,13 @@ export function splitAt(clips, frame, ids = null) {
  * 자르기만 하고 아무것도 바꾸지 않은 경계가 여기에 해당한다.
  */
 export function isThroughEdit(a, b) {
-  return a.track === b.track && a.mediaId === b.mediaId && clipEnd(a) === b.start && b.in === a.in + a.dur;
+  return (
+    a.track === b.track &&
+    a.mediaId === b.mediaId &&
+    clipEnd(a) === b.start &&
+    clipSpeed(a) === clipSpeed(b) &&
+    Math.abs(b.in - sourceEnd(a)) < 1e-6
+  );
 }
 
 /**
@@ -250,19 +282,94 @@ export function trimClip(clips, id, edge, frame, mediaLen) {
     if (o.start >= clipEnd(c)) nextStart = Math.min(nextStart, o.start);
   }
   let next;
+  const sp = clipSpeed(c);
   if (edge === 'in') {
-    const min = Math.max(prevEnd, c.start - c.in, 0);
+    // 원본 0 프레임보다 앞으로는 못 간다. 속도가 1 이 아니면 원본 1프레임 = 타임라인 1/sp 프레임.
+    const min = Math.max(prevEnd, Math.ceil(c.start - c.in / sp - 1e-9), 0);
     const max = clipEnd(c) - 1;
     const start = Math.min(max, Math.max(min, frame));
     const delta = start - c.start;
-    next = { ...c, start, in: c.in + delta, dur: c.dur - delta };
+    next = { ...c, start, in: Math.max(0, c.in + delta * sp), dur: c.dur - delta };
   } else {
     const min = c.start + 1;
-    const max = Math.min(nextStart, c.start + (mediaLen - c.in));
+    const max = Math.min(nextStart, c.start + Math.floor((mediaLen - c.in) / sp + 1e-9));
     const end = Math.max(min, Math.min(max, frame));
     next = { ...c, dur: end - c.start };
   }
   return clips.map((x) => (x.id === id ? next : x));
+}
+
+/**
+ * 클립 속도를 바꾼다. 원본에서 쓰는 구간은 그대로 두고 타임라인 길이만 줄이거나 늘린다.
+ * 함께 고른 조각 중 자르기만 하고 그대로 이어진 것들은 한 덩어리로 계산해서, 바꾼 뒤에도 이어져 있게 한다.
+ * ripple 이면 같은 트랙에서 그 뒤에 있던 클립들을 길이가 바뀐 만큼 당기거나 민다.
+ * ripple 이 아니면 늘어날 때 다음 클립을 넘지 못한다(그만큼 원본 끝이 잘린다).
+ * 새 길이는 원본에서 고른 구간을 넘지 않게 내림한다(되돌려도 잘라 둔 끝 너머가 나오지 않게).
+ * @param {{ripple?:boolean, mediaLenOf?:(clip:object)=>number}} [opts] mediaLenOf: 원본 길이(프레임)
+ */
+export function setSpeed(clips, ids, speed, { ripple = true, mediaLenOf = null } = {}) {
+  const sp = normalizeSpeed(speed);
+  // 고른 클립을 트랙 · 시작 순으로 놓고, 원본이 그대로 이어지는 조각끼리 묶는다.
+  const picked = clips
+    .filter((c) => ids.has(c.id))
+    .sort((a, b) => (a.track === b.track ? a.start - b.start : a.track < b.track ? -1 : 1));
+  const blocks = [];
+  for (const c of picked) {
+    const last = blocks.length ? blocks[blocks.length - 1] : null;
+    const prev = last ? last[last.length - 1] : null;
+    if (prev && isThroughEdit(prev, c)) last.push(c);
+    else blocks.push([c]);
+  }
+  // 뒤쪽 덩어리부터 바꿔야 앞 덩어리를 바꿀 때 밀린 위치가 겹쳐 계산되지 않는다.
+  blocks.sort((a, b) => b[0].start - a[0].start);
+
+  let out = clips;
+  for (const block of blocks) {
+    const cur = block.map((b) => out.find((x) => x.id === b.id));
+    const first = cur[0];
+    const lastClip = cur[cur.length - 1];
+    const start = first.start;
+    const oldEnd = clipEnd(lastClip);
+    const srcIn = first.in;
+    const span = sourceEnd(lastClip) - srcIn; // 원본에서 쓰는 길이(프레임)
+    let total = Math.floor(span / sp + 1e-9);
+    const len = mediaLenOf ? mediaLenOf(first) : 0;
+    if (len > 0) total = Math.min(total, Math.floor((len - srcIn) / sp + 1e-9));
+    if (!ripple) {
+      let nextStart = Infinity;
+      for (const o of out) {
+        if (o.track === first.track && o.start >= oldEnd && !block.some((b) => b.id === o.id)) {
+          nextStart = Math.min(nextStart, o.start);
+        }
+      }
+      total = Math.min(total, nextStart - start);
+    }
+    const n = cur.length;
+    total = Math.max(n, total); // 조각마다 최소 1프레임
+
+    // 조각 경계: 원본 위치를 새 속도로 옮긴 자리. 조각이 0프레임이 되지 않게 맞춘다.
+    const bounds = [start];
+    for (let i = 1; i < n; i++) {
+      const want = start + Math.round((cur[i].in - srcIn) / sp);
+      bounds.push(Math.min(start + total - (n - i), Math.max(bounds[i - 1] + 1, want)));
+    }
+    bounds.push(start + total);
+    const next = new Map();
+    cur.forEach((c, i) => {
+      const s = bounds[i];
+      // 덩어리 안 원본 위치는 첫 조각에서 이어서 계산해야 경계가 정확히 이어진다.
+      next.set(c.id, withSpeed({ ...c, start: s, in: srcIn + (s - start) * sp, dur: bounds[i + 1] - s }, sp));
+    });
+    if (sp === 1) for (const c of next.values()) c.in = Math.round(c.in * 1e6) / 1e6;
+
+    const delta = start + total - oldEnd;
+    out = out.map((o) => {
+      if (next.has(o.id)) return next.get(o.id);
+      if (ripple && delta && o.track === first.track && o.start >= oldEnd) return { ...o, start: o.start + delta };
+      return o;
+    });
+  }
+  return out;
 }
 
 /** trimClip 이 실제로 허용하는 끝 위치. */
@@ -299,7 +406,7 @@ export function rippleTrim(clips, id, frame, side) {
   if (!c || frame <= c.start || frame >= clipEnd(c)) return clips;
   if (side === 'prev') {
     const cut = frame - c.start;
-    const out = clips.map((x) => (x.id === id ? { ...c, start: frame, in: c.in + cut, dur: c.dur - cut } : x));
+    const out = clips.map((x) => (x.id === id ? { ...c, start: frame, in: sourceAt(c, frame), dur: c.dur - cut } : x));
     return rippleClose(out, c.start, frame);
   }
   const end = clipEnd(c);
@@ -336,11 +443,26 @@ export function nearestSnap(frame, points, threshold) {
 export function rescaleClips(clips, from, to) {
   const ratio = (to.num / to.den) / (from.num / from.den);
   if (Math.abs(ratio - 1) < 1e-9) return clips;
-  return clips.map((c) => {
+  const moved = new Map();
+  for (const c of clips) {
     const start = Math.round(c.start * ratio);
     const end = Math.round(clipEnd(c) * ratio);
-    return { ...c, start, in: Math.round(c.in * ratio), dur: Math.max(1, end - start) };
-  });
+    // 원본 위치는 새 시작 프레임에 해당하는 곳으로 옮긴다. 속도 100% 클립은 예전처럼 정수로 둔다.
+    const sp = clipSpeed(c);
+    const src = Math.max(0, c.in * ratio + (start - c.start * ratio) * sp);
+    moved.set(c.id, { ...c, start, in: sp === 1 ? Math.round(src) : src, dur: Math.max(1, end - start) });
+  }
+  // 자르기만 하고 그대로 이어진 조각은 앞 조각의 원본 끝에서 이어서 계산한다(0 에서 잘리거나 반올림돼도 끊기지 않게).
+  const byTrack = [...clips].sort((x, y) => (x.track === y.track ? x.start - y.start : x.track < y.track ? -1 : 1));
+  for (let i = 1; i < byTrack.length; i++) {
+    const prev = byTrack[i - 1];
+    const c = byTrack[i];
+    if (!isThroughEdit(prev, c)) continue;
+    const np = moved.get(prev.id);
+    const nc = moved.get(c.id);
+    if (np.start + np.dur === nc.start) nc.in = sourceEnd(np);
+  }
+  return clips.map((c) => moved.get(c.id));
 }
 
 /** 솔로/음소거를 반영한 트랙별 실제 음량. */

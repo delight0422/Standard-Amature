@@ -4,6 +4,7 @@ import * as model from './model.js';
 import * as actions from './actions.js';
 import { fpsValue, timecode } from './timecode.js';
 import { contextMenu, closeContextMenu, el, icon } from './ui.js';
+import { openSpeedDialog } from './speedDialog.js';
 
 // styles.css 의 --row-* 값과 같아야 한다.
 export const GEOM = { ruler: 26, video: 62, divider: 4, audio: 54 };
@@ -431,7 +432,7 @@ export class Timeline {
         const th = h - labelH - 2;
         if (media && !offline && media.width > 0 && w > 30) {
           const tw = Math.round((th * media.width) / media.height);
-          const img = this.thumbFor(media, clip.in);
+          const img = this.thumbFor(media, Math.round(clip.in));
           if (img && w > tw * 0.6) ctx.drawImage(img, x0 + 1, y + labelH + 1, tw, th);
         }
       } else if (rt && rt.wave && !offline) {
@@ -439,7 +440,10 @@ export class Timeline {
       }
 
       // 이름표
-      const name = (offline ? '오프라인 · ' : '') + (media ? media.name : '(없는 미디어)');
+      // 속도를 바꾼 클립은 이름 앞에 배속을 붙인다. (예: "200% · 영상.mp4")
+      const sp = model.clipSpeed(clip);
+      const speedTag = sp !== 1 ? `${Math.round(sp * 100)}% · ` : '';
+      const name = (offline ? '오프라인 · ' : '') + speedTag + (media ? media.name : '(없는 미디어)');
       ctx.font = '11px "Segoe UI", "Malgun Gothic", sans-serif';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = offline ? '#ffe3e3' : isVideo ? COLORS.videoText : COLORS.audioText;
@@ -471,7 +475,8 @@ export class Timeline {
 
   drawWave(ctx, clip, wave, x0, vx0, vx1, top, height, selected) {
     const fps = fpsValue(store.fps);
-    const secPerPx = 1 / (this.ppf * fps);
+    // 화면 1픽셀이 원본에서 차지하는 시간. 속도를 바꾼 클립은 그만큼 원본을 빠르게/느리게 훑는다.
+    const secPerPx = model.clipSpeed(clip) / (this.ppf * fps);
     const inSec = clip.in / fps;
     const peaks = wave.peaks;
     const pps = wave.pps;
@@ -685,7 +690,7 @@ export class Timeline {
             id,
             edge: hit.edge,
             base: store.beginPreview(),
-            mediaLen: media ? model.mediaFrames(media, store.fps) : hit.clip.in + hit.clip.dur,
+            mediaLen: media ? model.mediaFrames(media, store.fps) : model.sourceEnd(hit.clip),
           };
         } else {
           if (additive) {
@@ -990,6 +995,7 @@ export class Timeline {
           disabled: !actions.canJoinThroughEdits(),
           action: () => actions.joinThroughEdits(),
         },
+        { label: '속도 조절…', shortcut: 'Ctrl+R', action: () => openSpeedDialog() },
         'sep',
         { label: '삭제 (빈 자리 남김)', shortcut: 'Delete', action: () => actions.deleteSelection(false) },
         { label: '잔물결 삭제 (빈 자리 당김)', shortcut: 'Shift+Delete', action: () => actions.deleteSelection(true) },

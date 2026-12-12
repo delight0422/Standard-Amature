@@ -1075,7 +1075,8 @@ input[type='range']:hover::-webkit-slider-thumb {
 }
 
 select,
-input[type='text'] {
+input[type='text'],
+input[type='number'] {
   height: 28px;
   flex: 1;
   min-width: 0;
@@ -1088,8 +1089,49 @@ input[type='text'] {
 }
 
 select:focus,
-input[type='text']:focus {
+input[type='text']:focus,
+input[type='number']:focus {
   border-color: var(--accent);
+}
+
+/* 속도 조절 창 */
+.speed-dialog {
+  min-width: 360px;
+}
+
+.speed-dialog .speed-input {
+  flex: 0 0 96px;
+}
+
+.speed-dialog .field {
+  align-items: center;
+}
+
+.speed-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 12px 94px;
+}
+
+.speed-presets .btn {
+  min-width: 52px;
+  padding: 0 8px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 10px;
+  cursor: pointer;
+}
+
+.speed-dialog .hint {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.6;
+  margin-bottom: 6px;
 }
 
 .progress {

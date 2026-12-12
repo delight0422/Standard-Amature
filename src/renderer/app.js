@@ -11,6 +11,7 @@ import { Monitor, Meters } from './monitor.js';
 import { Inspector } from './inspector.js';
 import { openExportDialog, isExporting } from './exportDialog.js';
 import { setupUpdateNotice, showUpdateNotice, checkForUpdate } from './updateNotice.js';
+import { openSpeedDialog } from './speedDialog.js';
 import { el, icon, modal, modalOpen, toast, setStatus, isTextTarget, closeContextMenu } from './ui.js';
 
 const api = window.api;
@@ -67,6 +68,7 @@ const commands = {
   },
   split: () => actions.splitAtPlayhead(),
   'join-through': () => actions.joinThroughEdits(),
+  speed: () => openSpeedDialog(),
   delete: () => actions.deleteSelection(false),
   'ripple-delete': () => actions.deleteSelection(true),
   'ripple-trim-prev': () => {
@@ -143,6 +145,7 @@ window.addEventListener('keydown', (e) => {
       case 'KeyM': cmd = 'export'; break;
       case 'KeyK': cmd = 'split'; break;
       case 'KeyJ': cmd = 'join-through'; break;
+      case 'KeyR': cmd = 'speed'; break;
       case 'KeyA': cmd = 'select-all'; break;
       case 'Equal': cmd = 'zoom-in'; break;
       case 'Minus': cmd = 'zoom-out'; break;
@@ -324,6 +327,7 @@ function showShortcuts() {
       ['자르기 도구', 'C'],
       ['재생헤드에서 자르기', 'Ctrl + K'],
       ['관통 편집 연결 (자른 조각 다시 붙이기)', 'Ctrl + J'],
+      ['속도 조절 (빠르게 · 느리게)', 'Ctrl + R'],
       ['삭제 (빈 자리 남김)', 'Delete'],
       ['잔물결 삭제 (당김)', 'Shift + Delete'],
       ['앞부분 잘라내고 당기기', 'Q'],

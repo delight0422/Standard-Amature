@@ -145,3 +145,68 @@ test('취소하면 임시 폴더를 지우고 AbortError 를 던진다', async (
   assert.deepEqual(left, []);
   assert.equal(require('fs').existsSync(out), false);
 });
+
+test('속도 조절: 2배 · 0.5배 조각이 원본의 맞는 프레임을 보여 준다', async () => {
+  const dir = h.tmpDir('export-speed');
+  const a = path.join(dir, 'a.mp4');
+  await h.makeCodedVideo(a, { fps: '30', frames: 300, tone: 440 });
+  const media = [{ id: 'm1', path: a, hasVideo: true, hasAudio: true }];
+  const project = h.baseProject({ num: 30, den: 1 }, media, [
+    // 2배: 타임라인 20프레임 = 원본 40프레임(30~69)
+    { id: 'c1', mediaId: 'm1', track: 'V1', start: 0, in: 30, dur: 20, gain: 1, speed: 2 },
+    // 0.5배: 타임라인 20프레임 = 원본 10프레임(100~109)
+    { id: 'c2', mediaId: 'm1', track: 'V1', start: 20, in: 100, dur: 20, gain: 1, speed: 0.5 },
+  ]);
+  const out = path.join(dir, 'out.mp4');
+  const res = await runExport({ project, options: { outPath: out, quality: 'high', encoder: 'libx264' } });
+  assert.equal(res.frames, 40);
+
+  const got = (await h.readLuma(out, W, H)).map(h.decodeLuma);
+  assert.equal(got.length, 40);
+  for (let i = 0; i < 20; i++) assert.equal(got[i], (30 + 2 * i) % 50, `2배 조각 ${i}번째 프레임`);
+  for (let i = 0; i < 20; i++) {
+    const lo = (100 + Math.floor(i / 2)) % 50;
+    const hi = (100 + Math.ceil(i / 2)) % 50;
+    assert.ok(got[20 + i] === lo || got[20 + i] === hi, `0.5배 조각 ${i}번째 프레임: ${got[20 + i]} (기대 ${lo}~${hi})`);
+  }
+
+  // 소리도 속도에 맞춰 들어가고 전체 길이가 맞는다.
+  const rms = await h.readRms(out, 0.05);
+  assert.ok(rms[3] > 0.05, '2배 조각에 소리가 있어야 함');
+  assert.ok(rms[20] > 0.05, '0.5배 조각에 소리가 있어야 함');
+  const info = await ff.probe(out);
+  assert.ok(Math.abs(info.duration - 40 / 30) < 0.06, `길이 ${info.duration}`);
+});
+
+test('원본과 비슷한 용량: 낮은 비트레이트 원본을 키우지 않는다', async () => {
+  const dir = h.tmpDir('export-size');
+  const src = path.join(dir, 'noisy.mp4');
+  // 움직임이 많은(노이즈) 영상을 낮은 비트레이트(영상 600k · 소리 96k)로 만든다. 화질만 맞추면 결과가 몇 배 커지는 원본이다.
+  await h.ffmpeg([
+    '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=30,noise=alls=20:allf=t',
+    '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '10',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '600k', '-maxrate', '600k', '-bufsize', '1200k',
+    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', src,
+  ]);
+  const srcInfo = await ff.probe(src);
+  const srcRate = srcInfo.video.bitRate;
+  assert.ok(srcRate > 0, '원본 비트레이트를 읽을 수 있어야 함');
+  const srcSize = require('fs').statSync(src).size;
+
+  const media = [{ id: 'm1', path: src, hasVideo: true, hasAudio: true }];
+  const project = h.baseProject({ num: 30, den: 1 }, media, [
+    { id: 'c1', mediaId: 'm1', track: 'V1', start: 0, in: 0, dur: 300, gain: 1 },
+  ]);
+  project.settings.width = 320;
+  project.settings.height = 240;
+  const rateOf = async (quality) => {
+    const out = path.join(dir, `out-${quality}.mp4`);
+    await runExport({ project, options: { outPath: out, quality, encoder: 'libx264' } });
+    return { rate: (await ff.probe(out)).video.bitRate, size: require('fs').statSync(out).size };
+  };
+  const sourceLike = await rateOf('source');
+  const best = await rateOf('high');
+  assert.ok(sourceLike.size <= srcSize * 1.03, `원본과 비슷한 용량: 파일 ${sourceLike.size} > 원본 ${srcSize}`);
+  assert.ok(sourceLike.rate <= srcRate * 1.02, `영상 비트레이트 ${sourceLike.rate} > 원본 ${srcRate}`);
+  assert.ok(best.size > srcSize * 1.5, `최고 화질은 상한이 없어야 함 (${best.size} vs ${srcSize})`);
+});

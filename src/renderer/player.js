@@ -8,7 +8,7 @@
 //  - 재생 중 시계는 현재 영상 클립의 재생 위치를 따른다(영상이 버벅이면 같이 기다린다).
 //    영상이 없는 구간은 실제 시간으로 흘러간다.
 import { store } from './store.js';
-import { clipAt, clipEnd, sequenceEnd, trackGains } from './model.js';
+import { clipAt, clipEnd, sequenceEnd, trackGains, clipSpeed, isThroughEdit } from './model.js';
 import { fpsValue } from './timecode.js';
 
 const SWITCH_TOL = 0.2; // 이 안이면 "이미 그 위치에 있다"고 본다(초)
@@ -219,8 +219,8 @@ export class Player {
     // 멈춘 채로 두면 소리와 연결된 <video> 도 같이 멈추므로 재생 중에는 계속 깨운다.
     if (this.playing && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const frame = this.playing ? Math.floor(this.time * fps + 1e-6) : store.playhead;
-    // 멈춰 있을 때는 프레임 한가운데를 가리켜서 경계에서 앞 프레임이 보이는 일을 막는다.
-    const tSec = this.playing ? this.time : this.time + frameDur * 0.5;
+    // 멈춰 있을 때는 원본 프레임 한가운데를 가리켜서 경계에서 앞 프레임이 보이는 일을 막는다.
+    const half = this.playing ? 0 : frameDur * 0.5;
 
     const gains = trackGains(project.tracks);
     for (const [id, g] of Object.entries(gains)) {
@@ -238,8 +238,12 @@ export class Player {
     let b = this.video[1 - this.vActive];
 
     if (cur && curUrl) {
-      const expected = cur.in * frameDur + (tSec - cur.start * frameDur);
-      const near = (s) => s.url === curUrl && !s.failed && Math.abs(s.el.currentTime - expected) < SWITCH_TOL;
+      const sp = clipSpeed(cur);
+      // 허용 오차는 원본 초 단위라서, 빠르게 틀수록 한 화면 사이에 더 많이 움직이는 만큼 넓힌다.
+      const k = Math.max(1, sp);
+      // 반 프레임은 타임라인 기준이라, 느린 클립에서는 원본으로 sp 배만큼만 옮긴다(넘치면 다음 원본 프레임이 보인다).
+      const expected = cur.in * frameDur + (this.time - cur.start * frameDur) * sp + half * Math.min(1, sp);
+      const near = (s) => s.url === curUrl && !s.failed && Math.abs(s.el.currentTime - expected) < SWITCH_TOL * k;
       if (!near(a) && near(b) && !b.el.seeking) {
         this.vActive = 1 - this.vActive;
         [a, b] = [b, a];
@@ -247,7 +251,7 @@ export class Player {
       if (a.url !== curUrl) {
         a.load(curUrl, cur.mediaId, expected);
       } else if (!a.el.seeking && !a.failed) {
-        const tol = this.playing ? SWITCH_TOL : frameDur * 0.45;
+        const tol = this.playing ? SWITCH_TOL * sp : frameDur * 0.45; // 재생 중에는 타임라인 0.2초 기준
         if (Math.abs(a.el.currentTime - expected) > tol) a.el.currentTime = expected;
       }
       const media = store.media(cur.mediaId);
@@ -259,14 +263,16 @@ export class Player {
         a.el.classList.remove('live');
       } else {
         a.el.classList.add('live');
+        // 속도를 바꾼 클립은 원본을 그 배속으로 튼다. (영상의 소리도 같이, 음높이는 그대로)
+        if (Math.abs(a.el.playbackRate - sp) > 1e-6) a.el.playbackRate = sp;
         if (this.playing) {
           if (a.el.ended) {
             // 원본이 클립보다 조금 짧게 끝난 경우: 마지막 화면을 둔 채 시간만 흐른다
           } else {
             if (a.el.paused && !a.el.seeking) a.el.play().catch(() => {});
             const ready = !a.el.paused && !a.el.seeking && a.el.readyState >= 3;
-            if (ready && Math.abs(a.el.currentTime - expected) < SWITCH_TOL * 2) {
-              videoClock = cur.start * frameDur + (a.el.currentTime - cur.in * frameDur);
+            if (ready && Math.abs(a.el.currentTime - expected) < SWITCH_TOL * 2 * k) {
+              videoClock = cur.start * frameDur + (a.el.currentTime - cur.in * frameDur) / sp;
             } else {
               hold = true;
             }
@@ -292,8 +298,7 @@ export class Player {
     const next = this.nextClip(clips, 'V1', cur, frame);
     if (next) {
       const nextUrl = this.urlFor(next.mediaId);
-      const contiguous =
-        cur && next.mediaId === cur.mediaId && next.start === clipEnd(cur) && next.in === cur.in + cur.dur;
+      const contiguous = cur && isThroughEdit(cur, next);
       if (nextUrl && !contiguous) {
         const at = next.in * frameDur + frameDur * 0.5;
         if (b.url !== nextUrl) b.load(nextUrl, next.mediaId, at);
@@ -311,8 +316,9 @@ export class Player {
       const clip = clipAt(clips, track.id, frame);
       const url = clip ? this.urlFor(clip.mediaId) : null;
       if (clip && url) {
-        const expected = clip.in * frameDur + (this.time - clip.start * frameDur);
-        const near = (x) => x.url === url && !x.failed && Math.abs(x.el.currentTime - expected) < SWITCH_TOL;
+        const sp = clipSpeed(clip);
+        const expected = clip.in * frameDur + (this.time - clip.start * frameDur) * sp;
+        const near = (x) => x.url === url && !x.failed && Math.abs(x.el.currentTime - expected) < SWITCH_TOL * Math.max(1, sp);
         if (!near(s) && near(o) && !o.el.seeking) {
           t.active = 1 - t.active;
           [s, o] = [o, s];
@@ -322,18 +328,21 @@ export class Player {
         if (s.failed) {
           this.reportFailure(s);
         } else if (this.playing && !hold) {
-          const drift = s.el.currentTime - expected;
+          // 어긋난 정도는 타임라인 초로 잰다(원본 초 ÷ 속도). 그래야 배속이 커져도 보정 기준이 같다.
+          const drift = (s.el.currentTime - expected) / sp;
+          // 기준 재생 속도는 클립 속도(sp). 어긋나면 그 기준에서 살짝 빠르게/느리게 해서 맞춘다.
           if (s.el.paused) {
             if (!s.el.seeking && Math.abs(drift) > DRIFT_SOFT) s.el.currentTime = expected;
+            s.el.playbackRate = sp;
             s.el.play().catch(() => {});
           } else if (!s.el.seeking && !s.el.ended) {
             if (Math.abs(drift) > DRIFT_HARD) {
               s.el.currentTime = expected;
-              s.el.playbackRate = 1;
+              s.el.playbackRate = sp;
             } else if (Math.abs(drift) > DRIFT_SOFT) {
-              s.el.playbackRate = drift > 0 ? 0.96 : 1.04;
-            } else if (s.el.playbackRate !== 1 && Math.abs(drift) < 0.012) {
-              s.el.playbackRate = 1;
+              s.el.playbackRate = sp * (drift > 0 ? 0.96 : 1.04);
+            } else if (Math.abs(s.el.playbackRate - sp) > 1e-6 && Math.abs(drift) < 0.012) {
+              s.el.playbackRate = sp;
             }
           }
         } else {
@@ -348,8 +357,7 @@ export class Player {
       const nextA = this.nextClip(clips, track.id, clip, frame);
       if (nextA) {
         const nextUrl = this.urlFor(nextA.mediaId);
-        const contiguous =
-          clip && nextA.mediaId === clip.mediaId && nextA.start === clipEnd(clip) && nextA.in === clip.in + clip.dur;
+        const contiguous = clip && isThroughEdit(clip, nextA);
         if (nextUrl && !contiguous) {
           const at = nextA.in * frameDur;
           if (o.url !== nextUrl) o.load(nextUrl, nextA.mediaId, at);

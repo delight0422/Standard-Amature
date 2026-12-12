@@ -1,6 +1,6 @@
 // 프로젝트 새로 만들기 / 열기 / 저장.
 import { store } from './store.js';
-import { createProject, defaultTracks } from './model.js';
+import { createProject, defaultTracks, normalizeSpeed } from './model.js';
 import { relinkAll } from './media.js';
 import { serializableProject } from './exportDialog.js';
 import { toast, setStatus } from './ui.js';
@@ -44,9 +44,14 @@ function validate(data) {
   const media = (data.media || []).filter((m) => m && m.id && m.path);
   const ids = new Set(media.map((m) => m.id));
   const trackIds = new Set(tracks.map((t) => t.id));
-  const clips = (data.clips || []).filter(
-    (c) => c && ids.has(c.mediaId) && trackIds.has(c.track) && c.dur > 0 && c.start >= 0 && c.in >= 0
-  );
+  const clips = (data.clips || [])
+    .filter((c) => c && ids.has(c.mediaId) && trackIds.has(c.track) && c.dur > 0 && c.start >= 0 && c.in >= 0)
+    .map((c) => {
+      // 속도는 허용 범위로 맞추고, 1 이면 예전 파일처럼 speed 키를 두지 않는다.
+      const { speed, ...rest } = c;
+      const sp = normalizeSpeed(speed === undefined ? 1 : speed);
+      return sp === 1 ? rest : { ...rest, speed: sp };
+    });
   return {
     version: 1,
     settings: { ...base.settings, ...(data.settings || {}) },

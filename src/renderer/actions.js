@@ -140,6 +140,24 @@ export function joinThroughEdits() {
   if (skippedNote) toast(skippedNote, 'info', 4000);
 }
 
+/**
+ * 선택한 클립의 재생 속도를 바꾼다(1 = 원래 속도). 원본에서 쓰는 구간은 그대로이고 길이가 바뀐다.
+ * ripple 이면 같은 트랙의 뒤 클립을 바뀐 길이만큼 당기거나 민다.
+ */
+export function setClipSpeed(ids, speed, ripple = true) {
+  const set = new Set(ids);
+  if (!set.size) return;
+  store.commit('속도 조절', (p) => {
+    p.clips = model.setSpeed(p.clips, set, speed, {
+      ripple,
+      mediaLenOf: (c) => {
+        const m = p.media.find((x) => x.id === c.mediaId);
+        return m ? model.mediaFrames(m, p.settings.fps) : 0;
+      },
+    });
+  });
+}
+
 export function deleteSelection(ripple) {
   if (!store.selection.size) return;
   const ids = new Set(store.selection);

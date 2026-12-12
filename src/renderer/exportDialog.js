@@ -6,7 +6,7 @@ import { el, modal, toast } from './ui.js';
 
 const api = window.api;
 let lastDir = null;
-let lastOptions = { quality: 'medium', resolution: 'same', encoder: null };
+let lastOptions = { quality: 'source', resolution: 'same', encoder: null };
 let exporting = false;
 
 export function isExporting() {
@@ -81,9 +81,9 @@ export async function openExportDialog(player) {
   const browse = el('button', { class: 'btn', text: '찾아보기…' });
   const resSelect = el('select', {}, resolutions.map((r) => el('option', { value: r.id, text: r.label })));
   const qualitySelect = el('select', {}, [
-    el('option', { value: 'high', text: '높음 (파일 큼)' }),
-    el('option', { value: 'medium', text: '보통' }),
-    el('option', { value: 'low', text: '낮음 (파일 작음)' }),
+    el('option', { value: 'source', text: '원본과 비슷한 용량 (추천)' }),
+    el('option', { value: 'small', text: '작게 (원본의 절반쯤)' }),
+    el('option', { value: 'high', text: '최고 화질 (파일이 원본보다 클 수 있음)' }),
   ]);
   const encSelect = el('select', {}, [el('option', { value: '', text: '확인하는 중…' })]);
   encSelect.disabled = true;
@@ -109,8 +109,8 @@ export async function openExportDialog(player) {
     summary,
     row('저장 위치', [pathInput, browse]),
     row('해상도', resSelect),
-    row('화질', qualitySelect),
-    row('인코더', encSelect, 'GPU 인코더는 훨씬 빠르고, CPU 인코더는 같은 화질에서 파일이 더 작습니다.'),
+    row('화질 · 용량', qualitySelect),
+    row('인코더', encSelect, 'GPU 인코더는 훨씬 빠릅니다. 용량은 위 설정을 따릅니다.'),
   ]);
 
   // 진행 화면

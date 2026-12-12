@@ -6,7 +6,16 @@ const path = require('path');
 const crypto = require('crypto');
 const ff = require('./ffmpeg');
 const { renameRetry, removeTree } = require('./fsutil');
-const { buildPlan, videoChunkCommand, audioBatchCommand, encoderArgs } = require('./exportPlan');
+const {
+  buildPlan,
+  videoChunkCommand,
+  audioBatchCommand,
+  encoderArgs,
+  sourceVideoInfo,
+  bitrateCap,
+  usesBitrateCap,
+  audioBitrate,
+} = require('./exportPlan');
 
 const HW_ENCODERS = [
   { id: 'h264_nvenc', label: 'GPU (NVIDIA NVENC)' },
@@ -114,6 +123,36 @@ async function runExport(params) {
   };
 
   try {
+    // ---- 0. 용량을 원본에 맞추는 설정이면 원본의 비트레이트를 읽어 둔다 ----
+    // 못 읽은 원본은 상한 없이 간다. 영상 상한은 내보내기 전체에서 하나로 정한다
+    // (묶음마다 다르면 이어 붙인 파일 안에서 H.264 설정(level)이 묶음끼리 달라진다).
+    let cap = 0;
+    let audioRate = audioBitrate(quality, []);
+    if (usesBitrateCap(quality)) {
+      const infos = new Map();
+      for (const p of paths) {
+        if (signal && signal.aborted) throw ff.abortError();
+        try {
+          infos.set(p, await ff.probe(p));
+        } catch {
+          log.push(`! 원본 정보를 읽지 못함(용량 상한 없이 진행): ${p}`);
+        }
+      }
+      const sources = new Map();
+      for (const [p, info] of infos) {
+        const v = sourceVideoInfo(info);
+        if (v) sources.set(p, v);
+      }
+      cap = Math.max(0, ...plan.videoChunks.map((c) => bitrateCap(c, plan, sources, quality)));
+      if (cap) log.push(`# 비디오 용량 상한 ${cap} kbps`);
+      const audioPaths = new Set();
+      for (const t of plan.audioTracks) for (const b of t.batches) for (const s of b.segments) if (s.path) audioPaths.add(s.path);
+      audioRate = audioBitrate(
+        quality,
+        [...audioPaths].map((p) => (infos.get(p) && infos.get(p).audio ? infos.get(p).audio.bitRate : 0))
+      );
+    }
+
     // ---- 1. 오디오 트랙을 각각 하나의 긴 WAV 로 ----
     const totalAudioSamples = plan.audioTracks.reduce((n, t) => n + plan.totalSamples, 0) || 1;
     let audioDone = 0;
@@ -169,7 +208,7 @@ async function runExport(params) {
             ...cmd.inputs,
             '-filter_complex', cmd.filter,
             '-map', cmd.map,
-            ...encoderArgs(enc, quality),
+            ...encoderArgs(enc, quality, cap),
             '-g', gop,
             '-fps_mode', 'cfr', '-r', rate,
             '-an',
@@ -220,7 +259,7 @@ async function runExport(params) {
         );
       }
       muxArgs.push('-filter_complex', parts.join(';'), '-map', '0:v:0', '-map', '[aout]');
-      muxArgs.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', String(plan.sampleRate), '-ac', '2');
+      muxArgs.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', audioRate, '-ar', String(plan.sampleRate), '-ac', '2');
     } else {
       muxArgs.push('-map', '0:v:0', '-c:v', 'copy', '-an');
     }
