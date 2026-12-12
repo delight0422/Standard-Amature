@@ -300,7 +300,7 @@ export class Player {
       const nextUrl = this.urlFor(next.mediaId);
       const contiguous = cur && isThroughEdit(cur, next);
       if (nextUrl && !contiguous) {
-        const at = next.in * frameDur + frameDur * 0.5;
+        const at = next.in * frameDur + frameDur * 0.5 * Math.min(1, clipSpeed(next)); // 멈춤 화면과 같은 위치
         if (b.url !== nextUrl) b.load(nextUrl, next.mediaId, at);
         else if (!b.el.seeking && !b.failed && Math.abs(b.el.currentTime - at) > frameDur) b.el.currentTime = at;
       }
